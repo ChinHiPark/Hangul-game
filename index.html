@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hangul Reading Game — Offline</title>
+<style>
+  :root{--bg:#f8fafc;--card:#fff;--ink:#0f172a;--muted:#64748b;--ring:#2563eb;--ok:#16a34a;--warn:#e11d48;--edge:#e2e8f0;}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Helvetica,Arial,sans-serif}
+  .wrap{max-width:1000px;margin:0 auto;padding:24px}
+  h1{font-size:clamp(22px,4vw,30px);margin:0 0 4px}
+  .small{color:var(--muted);font-size:13px}
+  .kbd{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;background:#eef2ff;padding:2px 6px;border-radius:6px}
+  .grid{display:grid;gap:16px}
+  .grid2{display:grid;gap:16px}
+  @media(min-width:860px){.grid2{grid-template-columns:1fr 1fr}}
+  .card{background:var(--card);border:1px solid var(--edge);border-radius:18px;padding:20px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  label{display:flex;align-items:center;gap:10px;margin:4px 0}
+  input[type="text"], select{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:12px}
+  button{cursor:pointer;border:1px solid var(--edge);background:#f1f5f9;border-radius:12px;padding:10px 14px}
+  button.primary{background:#2563eb;color:white;border-color:#2563eb}
+  button.good{background:#16a34a;color:#fff;border-color:#16a34a}
+  button.bad{background:#f1f5f9}
+  .bar{height:12px;background:#e2e8f0;border-radius:999px;overflow:hidden}
+  .bar>i{display:block;height:100%;width:0;background:#2563eb;transition:width 1s linear}
+  .center{text-align:center}
+  .xl{font-size:clamp(42px,8vw,72px);font-weight:800;letter-spacing:.02em}
+  .muted{color:var(--muted)}
+  .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .between{display:flex;align-items:center;justify-content:space-between}
+  .hidden{display:none}
+  dialog{border:none;border-radius:14px;padding:0;max-width:760px;width:90%}
+  dialog::backdrop{background:rgba(0,0,0,.3)}
+  .p6{padding:24px}
+  .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .grid8{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:8px}
+  .cell{border:1px solid var(--edge);border-radius:12px;padding:10px;text-align:center}
+  .cell b{font-size:20px}
+  .mt6{margin-top:24px}
+  .note{font-size:12px;color:#475569}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="between">
+      <div>
+        <h1>Hangul Reading Game</h1>
+        <div class="small">Keyboard: <span class="kbd">Space</span> correct · <span class="kbd">→</span> skip · <span class="kbd">R</span> reveal · <span class="kbd">A</span> audio · <span class="kbd">P</span> pause · <span class="kbd">T</span> switch team</div>
+      </div>
+      <div><button id="openChart">Sound chart</button></div>
+    </header>
+
+    <!-- Setup -->
+    <section id="setup" class="grid2 mt6">
+      <div class="card">
+        <h3>1) Choose word packs</h3>
+        <div id="packs"></div>
+      </div>
+      <div class="card">
+        <h3>2) Rules</h3>
+        <div class="grid" style="grid-template-columns:1fr 1fr">
+          <div>
+            <label class="small" for="roundSeconds">Round length</label>
+            <select id="roundSeconds">
+              <option>30</option><option>45</option><option selected>60</option><option>90</option>
+            </select>
+          </div>
+          <div>
+            <label class="small" for="difficulty">Difficulty</label>
+            <select id="difficulty">
+              <option value="beginner" selected>Beginner (romanization + meaning)</option>
+              <option value="intermediate">Intermediate (tap Reveal)</option>
+              <option value="advanced">Advanced (Hangul only)</option>
+            </select>
+          </div>
+          <div style="grid-column:1 / -1" class="row">
+            <input type="checkbox" id="teamMode" checked>
+            <label for="teamMode" style="margin:0">Team mode</label>
+          </div>
+          <div id="teamSettings" class="grid" style="grid-template-columns:1fr 1fr 1fr">
+            <div>
+              <label class="small" for="teamA">Team A name</label>
+              <input id="teamA" type="text" value="Team A">
+            </div>
+            <div>
+              <label class="small" for="teamB">Team B name</label>
+              <input id="teamB" type="text" value="Team B">
+            </div>
+            <div>
+              <label class="small" for="roundsPerTeam">Rounds per team</label>
+              <select id="roundsPerTeam"><option>1</option><option selected>2</option><option>3</option></select>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="grid-column:1/-1">
+        <h3>3) Start</h3>
+        <div class="row">
+          <button class="primary" id="startBtn">Start Game</button>
+          <span class="small muted">Edit or add words below (food + address terms preloaded).</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Playing -->
+    <section id="play" class="card mt6 hidden">
+      <div class="between">
+        <div id="activeTeamWrap" class="row"></div>
+        <div class="small">Round time: <span id="roundLen">60</span>s</div>
+      </div>
+
+      <div class="bar mt6"><i id="barFill"></i></div>
+
+      <div class="center" style="padding:32px 12px;border:1px solid var(--edge);border-radius:18px;margin-top:16px;background:linear-gradient(135deg,#fafafa,white)">
+        <div id="hangul" class="xl">김치</div>
+        <div id="roman" class="muted" style="font-size:22px;margin-top:8px">gimchi</div>
+        <div id="meaning" class="muted" style="font-size:16px;margin-top:2px">kimchi</div>
+      </div>
+
+      <div class="row mt6">
+        <button class="good" id="btnCorrect">Correct (Space)</button>
+        <button id="btnSkip">Skip (→)</button>
+        <button id="btnReveal">Reveal (R)</button>
+        <button id="btnAudio">Play audio (A)</button>
+        <button id="btnPause">Pause (P)</button>
+        <button id="openChart2" style="margin-left:auto">Sound chart</button>
+      </div>
+
+      <div class="grid" style="grid-template-columns:2fr 1fr; gap:16px; margin-top:16px">
+        <div id="scoresWrap" class="grid" style="grid-template-columns:1fr 1fr; gap:12px"></div>
+        <div class="card">
+          <div class="small">Time left</div>
+          <div id="timeLeft" class="xl" style="font-size:34px">60s</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Summary -->
+    <section id="summary" class="card mt6 hidden center">
+      <h2>Game over</h2>
+      <div id="finalScores" class="row center" style="justify-content:center; gap:16px; margin:12px 0"></div>
+      <div id="winner" style="font-weight:600;margin-bottom:12px"></div>
+      <div class="row center" style="justify-content:center">
+        <button id="backToSetup">Back to setup</button>
+        <button class="primary" id="playAgain">Play again</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- Sound chart modal -->
+  <dialog id="chart">
+    <form method="dialog" class="p6">
+      <h3 style="margin-top:0">Hangul Sound Chart (Quick Guide)</h3>
+      <div class="grid2">
+        <div>
+          <div class="small" style="margin-bottom:8px">Initial consonants</div>
+          <div class="grid3" id="chartInit"></div>
+        </div>
+        <div>
+          <div class="small" style="margin-bottom:8px">Vowels</div>
+          <div class="grid3" id="chartVow"></div>
+        </div>
+        <div style="grid-column:1/-1">
+          <div class="small" style="margin-bottom:8px">Final consonants (batchim)</div>
+          <div class="grid8" id="chartFin"></div>
+        </div>
+      </div>
+      <p class="note">Note: These are broad approximations (Revised Romanization). Realization varies by context and assimilation.</p>
+      <div class="between" style="margin-top:8px"><span></span><button>Close</button></div>
+    </form>
+  </dialog>
+
+<script>
+// -------------------------------
+// Data
+// -------------------------------
+const PACKS = {
+  food: {
+    label: "Food",
+    words: [
+      { h: "김치", r: "gimchi", m: "kimchi" },
+      { h: "불고기", r: "bulgogi", m: "marinated grilled beef" },
+      { h: "비빔밥", r: "bibimbap", m: "mixed rice bowl" },
+      { h: "떡볶이", r: "tteokbokki", m: "spicy rice cakes" },
+      { h: "라면", r: "ramyeon", m: "instant noodles" },
+      { h: "고추장", r: "gochujang", m: "red chili paste" },
+      { h: "된장", r: "doenjang", m: "soybean paste" },
+      { h: "된장찌개", r: "doenjang-jjigae", m: "soybean paste stew" },
+      { h: "김밥", r: "gimbap", m: "seaweed rice roll" },
+      { h: "삼겹살", r: "samgyeopsal", m: "pork belly" },
+      { h: "냉면", r: "naengmyeon", m: "cold noodles" },
+      { h: "갈비", r: "galbi", m: "ribs" },
+      { h: "파전", r: "pajeon", m: "scallion pancake" },
+      { h: "막걸리", r: "makgeolli", m: "rice wine" },
+      { h: "소주", r: "soju", m: "distilled spirit" },
+      { h: "김치찌개", r: "kimchi-jjigae", m: "kimchi stew" },
+    ],
+  },
+  address: {
+    label: "Address Terms",
+    words: [
+      { h: "오빠", r: "oppa", m: "older brother (woman→man)" },
+      { h: "형", r: "hyeong", m: "older brother (man→man)" },
+      { h: "언니", r: "eonni", m: "older sister (woman→woman)" },
+      { h: "누나", r: "nuna", m: "older sister (man→woman)" },
+      { h: "선배", r: "seonbae", m: "senior (school/work)" },
+      { h: "후배", r: "hubae", m: "junior (school/work)" },
+      { h: "선생님", r: "seonsaengnim", m: "teacher; sir/ma'am (hon.)" },
+      { h: "아저씨", r: "ajeossi", m: "middle-aged man; mister" },
+      { h: "아줌마", r: "ajumma", m: "middle-aged woman; ma'am" },
+      { h: "사장님", r: "sajangnim", m: "boss; shop owner (hon.)" },
+      { h: "친구", r: "chingu", m: "friend (same-age peer)" },
+      { h: "동생", r: "dongsaeng", m: "younger sibling (gender-neutral)" },
+    ],
+  },
+};
+
+const CHART = {
+  initials: [
+    ["ㄱ","g/k"],["ㄲ","kk"],["ㅋ","k"],["ㄴ","n"],["ㄷ","d/t"],["ㄸ","tt"],["ㅌ","t"],
+    ["ㄹ","r/l"],["ㅁ","m"],["ㅂ","b/p"],["ㅃ","pp"],["ㅍ","p"],["ㅅ","s"],["ㅆ","ss"],
+    ["ㅎ","h"],["ㅇ","∅ (onset)"],["ㅈ","j"],["ㅉ","jj"],["ㅊ","ch"]
+  ],
+  vowels: [
+    ["ㅏ","a"],["ㅓ","eo"],["ㅗ","o"],["ㅜ","u"],["ㅡ","eu"],["ㅣ","i"],["ㅐ","ae"],["ㅔ","e"],
+    ["ㅚ","oe"],["ㅟ","wi"],["ㅘ","wa"],["ㅙ","wae"],["ㅝ","wo"],["ㅞ","we"],["ㅢ","ui"],
+    ["ㅖ","ye"],["ㅒ","yae"],["ㅑ","ya"],["ㅕ","yeo"],["ㅛ","yo"],["ㅠ","yu"]
+  ],
+  finals: [
+    ["ㄱ","k"],["ㄴ","n"],["ㄷ","t"],["ㄹ","l"],["ㅁ","m"],["ㅂ","p"],["ㅇ","ng"],["ㅅ","t"],["ㅆ","t"],["ㅈ","t"],["ㅊ","t"],["ㅋ","k"],["ㅌ","t"],["ㅍ","p"],["ㅎ","t"]
+  ]
+};
+
+// -------------------------------
+// Helpers
+// -------------------------------
+const $ = (sel) => document.querySelector(sel);
+const el = (tag, cls, text) => { const e=document.createElement(tag); if(cls) e.className=cls; if(text!=null) e.textContent=text; return e; };
+function shuffle(a){const arr=[...a]; for(let i=arr.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1)); [arr[i],arr[j]]=[arr[j],arr[i]];} return arr;}
+
+// -------------------------------
+// State
+// -------------------------------
+let selectedPacks = ["food","address"];
+let roundSeconds = 60;
+let difficulty = "beginner";
+let teamMode = true;
+let teamNames = ["Team A","Team B"];
+let roundsPerTeam = 2;
+
+let stage = "setup";
+let activeTeam = 0;
+let scores = [0,0];
+let timeLeft = roundSeconds;
+let timer = null;
+let paused = false;
+let reveal = false;
+let teamRoundsDone = [0,0];
+
+let pool = [];
+let index = 0;
+
+// -------------------------------
+// UI Boot
+// -------------------------------
+function renderPacks(){
+  const host = $("#packs");
+  host.innerHTML="";
+  Object.entries(PACKS).forEach(([key, pack])=>{
+    const row = el("label");
+    const box = document.createElement("input");
+    box.type="checkbox"; box.checked = selectedPacks.includes(key);
+    box.addEventListener("change", (e)=>{
+      if(e.target.checked){ selectedPacks = [...selectedPacks, key]; }
+      else{ selectedPacks = selectedPacks.filter(k=>k!==key); }
+    });
+    row.appendChild(box);
+    row.appendChild(el("span","",pack.label));
+    row.appendChild(el("span","small muted",`(${pack.words.length} words)`));
+    host.appendChild(row);
+  });
+}
+
+function renderChart(){
+  const ci=$("#chartInit"), cv=$("#chartVow"), cf=$("#chartFin");
+  ci.innerHTML=cv.innerHTML=cf.innerHTML="";
+  CHART.initials.forEach(([j,r])=>{ const d=el("div","cell"); d.innerHTML=`<b>${j}</b><div class="small">${r}</div>`; ci.appendChild(d); });
+  CHART.vowels.forEach(([j,r])=>{ const d=el("div","cell"); d.innerHTML=`<b>${j}</b><div class="small">${r}</div>`; cv.appendChild(d); });
+  CHART.finals.forEach(([j,r])=>{ const d=el("div","cell"); d.innerHTML=`<b>${j}</b><div class="small">${r}</div>`; cf.appendChild(d); });
+}
+
+function toSetup(){
+  stage="setup";
+  $("#setup").classList.remove("hidden");
+  $("#play").classList.add("hidden");
+  $("#summary").classList.add("hidden");
+}
+
+function toPlay(){
+  stage="playing";
+  $("#setup").classList.add("hidden");
+  $("#play").classList.remove("hidden");
+  $("#summary").classList.add("hidden");
+}
+
+function toSummary(){
+  stage="summary";
+  $("#setup").classList.add("hidden");
+  $("#play").classList.add("hidden");
+  $("#summary").classList.remove("hidden");
+}
+
+function buildPool(){
+  const words = selectedPacks.flatMap(k => PACKS[k]?.words || []);
+  pool = shuffle(words);
+  index = 0;
+}
+
+function updateWordCard(){
+  const current = pool[index % pool.length];
+  $("#hangul").textContent = current.h;
+  const showRoman = (difficulty==="beginner") || (difficulty==="intermediate" && reveal);
+  const showMeaning = (difficulty!=="advanced") || reveal;
+  $("#roman").textContent = showRoman ? current.r : "";
+  $("#meaning").textContent = showMeaning ? current.m : "";
+}
+
+function nextWord(){ reveal=false; index=(index+1)%pool.length; updateWordCard(); }
+
+function updateTimerBar(){
+  $("#barFill").style.width = Math.max(0, Math.min(100, (timeLeft/roundSeconds)*100)) + "%";
+  $("#timeLeft").textContent = timeLeft + "s";
+}
+
+function startTimer(){
+  stopTimer();
+  timer = setInterval(()=>{
+    if(paused) return;
+    timeLeft -= 1;
+    updateTimerBar();
+    if(timeLeft<=0){ stopTimer(); endRound(); }
+  }, 1000);
+}
+function stopTimer(){ if(timer){ clearInterval(timer); timer=null; } }
+
+function renderTeams(){
+  const wrap = $("#activeTeamWrap");
+  wrap.innerHTML="";
+  if(teamMode){
+    wrap.append(el("span","small","Active team:"));
+    [0,1].forEach(t=>{
+      const b = el("button", t===activeTeam ? "primary" : "");
+      b.textContent = teamNames[t];
+      b.addEventListener("click", ()=>{ activeTeam=t; renderTeams(); });
+      wrap.append(b);
+    });
+  }else{
+    wrap.append(el("span","small","Solo sprint"));
+  }
+}
+
+function renderScores(){
+  const host = $("#scoresWrap");
+  host.innerHTML="";
+  if(teamMode){
+    [0,1].forEach(t=>{
+      const c = el("div","card");
+      c.innerHTML = `<div class="small muted">${teamNames[t]}</div>
+                     <div style="font-size:26px;font-weight:800">${scores[t]}</div>
+                     <div class="small muted">Round ${teamRoundsDone[t] + (activeTeam===t?1:0)} / ${roundsPerTeam}</div>`;
+      host.appendChild(c);
+    });
+  }else{
+    const c = el("div","card");
+    c.innerHTML = `<div class="small muted">Your score</div>
+                   <div style="font-size:26px;font-weight:800">${scores[0]}</div>`;
+    host.appendChild(c);
+  }
+}
+
+function startGame(){
+  // read settings
+  roundSeconds = parseInt($("#roundSeconds").value,10);
+  difficulty = $("#difficulty").value;
+  teamMode = $("#teamMode").checked;
+  teamNames = [$("#teamA").value || "Team A", $("#teamB").value || "Team B"];
+  roundsPerTeam = parseInt($("#roundsPerTeam").value,10);
+
+  scores=[0, teamMode?0:0];
+  teamRoundsDone=[0,0];
+  activeTeam=0;
+  paused=false;
+  reveal=false;
+  timeLeft=roundSeconds;
+  $("#roundLen").textContent = roundSeconds;
+
+  buildPool();
+  updateWordCard();
+  renderTeams();
+  renderScores();
+  updateTimerBar();
+  toPlay();
+  startTimer();
+}
+
+function endRound(){
+  if(!teamMode){ toSummary(); showSummary(); return; }
+  teamRoundsDone[activeTeam] += 1;
+  const allDone = teamRoundsDone.every(d => d >= roundsPerTeam);
+  if(allDone){ toSummary(); showSummary(); return; }
+  activeTeam = activeTeam===0 ? 1 : 0;
+  reveal=false; paused=false; timeLeft=roundSeconds;
+  renderTeams(); renderScores(); updateTimerBar(); startTimer();
+}
+
+function showSummary(){
+  const host=$("#finalScores"); host.innerHTML="";
+  [0,1].forEach(t=>{
+    const c = el("div","card");
+    c.innerHTML = `<div class="small muted">${teamNames[t]}</div>
+                   <div style="font-size:28px;font-weight:800">${scores[t]}</div>`;
+    host.appendChild(c);
+  });
+  $("#winner").textContent = scores[0]===scores[1] ? "It’s a tie!" : (scores[0]>scores[1]? teamNames[0] : teamNames[1]) + " win!";
+}
+
+// -------------------------------
+// Events
+// -------------------------------
+$("#startBtn").addEventListener("click", startGame);
+$("#btnCorrect").addEventListener("click", ()=>{ if(teamMode){ scores[activeTeam]+=1; } else { scores[0]+=1; } renderScores(); nextWord(); });
+$("#btnSkip").addEventListener("click", ()=> nextWord());
+$("#btnReveal").addEventListener("click", ()=>{ reveal=!reveal; updateWordCard(); });
+$("#btnAudio").addEventListener("click", ()=>{
+  if(window.speechSynthesis){
+    const current = pool[index % pool.length];
+    const u = new SpeechSynthesisUtterance(current.h);
+    u.lang="ko-KR";
+    window.speechSynthesis.speak(u);
+  } else { alert("Speech not supported in this browser."); }
+});
+$("#btnPause").addEventListener("click", ()=>{ paused=!paused; $("#btnPause").textContent = paused ? "Resume (P)" : "Pause (P)"; });
+$("#backToSetup").addEventListener("click", ()=>{ stopTimer(); toSetup(); });
+$("#playAgain").addEventListener("click", ()=>{ stopTimer(); startGame(); });
+
+// Keyboard
+window.addEventListener("keydown", (e)=>{
+  if(stage!=="playing") return;
+  const k = e.key.toLowerCase();
+  if(k===" "){ e.preventDefault(); $("#btnCorrect").click(); }
+  if(e.key==="ArrowRight"){ $("#btnSkip").click(); }
+  if(k==="r"){ $("#btnReveal").click(); }
+  if(k==="a"){ $("#btnAudio").click(); }
+  if(k==="p"){ $("#btnPause").click(); }
+  if(k==="t" && teamMode){ activeTeam = activeTeam===0?1:0; renderTeams(); }
+});
+
+// Team mode toggle show/hide
+$("#teamMode").addEventListener("change", (e)=>{
+  $("#teamSettings").style.display = e.target.checked ? "grid" : "none";
+});
+
+// Chart modal
+const chart = $("#chart");
+$("#openChart").addEventListener("click", ()=>{ renderChart(); chart.showModal(); });
+$("#openChart2").addEventListener("click", ()=>{ renderChart(); chart.showModal(); });
+
+// Initial render
+renderPacks();
+toSetup();
+</script>
+</body>
+</html>
